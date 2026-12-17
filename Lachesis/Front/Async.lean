@@ -191,6 +191,17 @@ def cpReduce : Form := do
 /-- `prefetch.tensormap [a]` (S:19065–19080), generic addressing: `Instr.prefetchMap`. -/
 def prefetchMap : Form := do need "kind" [("tensormap", ())]; pure (.ins [.prefetchMap (← mem .generic)])
 
+/-- Plain `prefetch.global.L1/L2 [a]` (S:19050–19136). Evaluate the
+address under the original guard, into an inaccessible temporary. No
+load value, synchronization or cache state is exposed. D-PFG requires
+valid global targets. The distinct .valid_addr and eviction variants
+are deliberately left unread. Tensor maps retain their own validity check. -/
+def prefetch : Form := do
+  if !(← flag "global") then return ← prefetchMap
+  need "cache level" [("L1", ()), ("L2", ())]
+  let a ← mem (.sp .global)
+  pure (.ins [.alu .mov (← freshReg) [a]])
+
 /-! ## Tensor Memory -/
 
 /-- The `.cta_group::k.sync.aligned` qualifiers of `tcgen05.alloc.cta_group::k.sync.aligned.shared::cta.b32 [dst],

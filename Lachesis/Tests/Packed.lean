@@ -139,6 +139,21 @@ theorem compare_fit (r : Float.Rel) (f : Float.Fmt) (ftz : Bool) (x y : Nat) :
 #print axioms extrema_fit
 #print axioms compare_fit
 
+private def both (op : String) (x y : Nat) (dest := "%p0|%p1") : Option (Nat × Nat) := do
+  let text := s!"  mov.b32 %r0, {x};\n  mov.b32 %r1, {y};\n  {op} {dest}, %r0, %r1;"
+  let k ← (decodeKernelText (kernel text)).toOption
+  let e := launch.env k 0 0
+  return (← replay e e.start 2 e.code.length, ← replay e e.start 3 e.code.length)
+
+theorem predicate_pair :
+    both "setp.ge.bf16x2" 0x3f80bf80 0 = some (0,1) ∧
+    both "setp.ge.bf16x2" 0x7fc03f80 0 = some (1,0) ∧
+    both "setp.eq.f16x2" 0x80000000 0 = some (1,1) ∧
+    both "setp.gt.f16x2" 0x80000000 0 = some (0,0) ∧
+    both "setp.ge.bf16x2" 0 0 "%p0|%p0" = none ∧
+    both "@%p0 setp.ge.bf16x2" 0 0 = none := by native_decide
+
+#print axioms predicate_pair
 #print axioms byte_dot
 #print axioms h200
 #print axioms combined
