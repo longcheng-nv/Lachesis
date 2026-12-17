@@ -36,12 +36,20 @@ structure PrivateWords (e : Env R Loc) : Prop where
 theorem kernel (cfg : KLaunch) (d : KDecoded) (c t : Nat) :
     PrivateWords (cfg.env d c t) := ⟨fun _ => id,fun _ => id,fun _ => id⟩
 
-theorem frame (pw : PrivateWords e) (line : e.code[s.pc]? = some (g,i))
-    (check : control i = true) (v : Valid e s r u) : Frame r := by
+/-- Rendezvous and CTA barriers have their own RMWs. None of the
+    instructions accepted by control can issue a numeric atomic update. -/
+def plain : Ev Loc → Prop
+  | .acc ⟨_,.rmw _ (.atom ..) _ _⟩ => False
+  | _ => True
+
+def Clean (r : StepOut Loc) := r.unit = [] ∧ ∀ st ∈ r.own, ∀ x ∈ st, quiet x ∧ plain x
+
+theorem clean (pw : PrivateWords e) (line : e.code[s.pc]? = some (g,i))
+    (check : control i = true) (v : Valid e s r u) : Clean r := by
   unfold Valid at v
   rw [line] at v
   rcases post_of_step v with ⟨_,c,h⟩|⟨_,rfl,_⟩
-  case inr => simp [Frame]
+  case inr => simp [Clean]
   unfold control at check
   split at check <;> try contradiction
   all_goals
@@ -49,17 +57,22 @@ theorem frame (pw : PrivateWords e) (line : e.code[s.pc]? = some (g,i))
       Option.bind_eq_some_iff,Option.pure_def,Option.some.injEq,Prod.mk.injEq] at h
     casesm* (∃ _, _), (_ ∧ _)
     try subst_vars
-    try solve | simp [Frame,quiet,Op.writes]
+    try solve | simp [Clean,quiet,plain,Op.writes]
   all_goals try solve |
     refine ⟨rfl,?_⟩
     intro st hs x hx
     obtain rfl := List.mem_singleton.mp hs
     obtain ⟨z,_,rfl⟩ := List.mem_map.mp hx
-    exact Or.inl rfl
+    exact ⟨Or.inl rfl,trivial⟩
   all_goals
     rename_i eq
     split at eq <;> simp only [Prod.mk.injEq] at eq <;> obtain ⟨rfl,_⟩ := eq
-    all_goals simp [Frame,quiet,syncEvs,meetEv,barEvs,pw.meet,pw.bar,pw.round,Op.writes]
+    all_goals simp [Clean,quiet,plain,syncEvs,meetEv,barEvs,pw.meet,pw.bar,pw.round,Op.writes]
+
+theorem frame (pw : PrivateWords e) (line : e.code[s.pc]? = some (g,i))
+    (check : control i = true) (v : Valid e s r u) : Frame r := by
+  have h := clean pw line check v
+  exact ⟨h.1,fun st hs x hx => (h.2 st hs x hx).1⟩
 
 theorem no_write {k j : Nat} {fp : List Loc} {o : Op Empty .thread} {l : Loc}
     (fr : Frame r) (pos : r.own[k]?.bind (·[j]?) = some (.acc ⟨fp,o⟩))
