@@ -64,9 +64,9 @@ inductive Dim3
   | x | y | z
   deriving DecidableEq, Repr, Inhabited
 
-/-- A lane mask's comparison: `%lanemask_le` or `%lanemask_ge`, the two the front end reads (S:47271–47410). -/
+/-- Lane comparisons for the five PTX lane masks (S:47271–47410). -/
 inductive LaneMaskCmp
-  | le | ge
+  | le | ge | lt | gt | eq
   deriving DecidableEq, Repr, Inhabited
 
 /-- The special registers a launch fixes, each 32 bits: "predefined, read-only" registers "initialized with" the
@@ -90,6 +90,7 @@ def SReg.print : SReg → String
   | .clusterid d => s!"%clusterid.{d.print}" | .nclusterid d => s!"%nclusterid.{d.print}"
   | .clusterCtaid d => s!"%cluster_ctaid.{d.print}" | .clusterNctaid d => s!"%cluster_nctaid.{d.print}"
   | .clusterCtarank => "%cluster_ctarank" | .clusterNctarank => "%cluster_nctarank" | .lanemask .le => "%lanemask_le"
-  | .lanemask .ge => "%lanemask_ge"
+  | .lanemask .ge => "%lanemask_ge" | .lanemask .lt => "%lanemask_lt"
+  | .lanemask .gt => "%lanemask_gt" | .lanemask .eq => "%lanemask_eq"
 
 end Lachesis.PTX
