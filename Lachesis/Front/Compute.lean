@@ -310,6 +310,36 @@ def negAbs (isNeg : Bool) : Form := do
   | .f f k => alu (.flt (if isNeg then .neg else .abs) f k .rn ftz false) t [t]
   | _ => throw "neg not in the layer"
 
+/-- Four products of corresponding bytes, accumulated modulo 2^32
+(PTX ISA 9.5 §9.7.1.24). Each input has its own signedness. Sign
+extension by bfe followed by mad.lo gives the same low word for a
+negative multiplier. Only the last product updates the destination. -/
+def dp4a : Form := do
+  let ta ← ty ["s32", "u32"]
+  let tb ← ty ["s32", "u32"]
+  let tc := if ta.signed || tb.signed then PTX.Ty.s 32 else .u 32
+  let d ← dst tc
+  let (a, b, c) := (← src ta, ← src tb, ← src tc)
+  let (x, y, t) := (← freshReg, ← freshReg, ← freshReg)
+  let lines := (List.range 4).flatMap fun i =>
+    [Instr.alu (.bfe 32 ta.signed) x [a, .imm (8*i), .imm 8],
+     Instr.alu (.bfe 32 tb.signed) y [b, .imm (8*i), .imm 8],
+     Instr.alu (.madLo 32) (if i = 3 then d else t) [.reg x, .reg y, if i = 0 then c else .reg t]]
+  pure (.ins lines)
+
+/-- Apply a binary scalar computation independently to two 16-bit elements.
+Both results must fit in 16 bits. All inputs are captured before writing the
+destination, which may alias either source. The final multiply-add packs
+the two elements without sign extending either of them. -/
+def packedBinary16 (o : AluOp) (d : Reg) (a b : Src Reg) : Form := do
+  let (a0, b0, a1, b1) := (← freshReg, ← freshReg, ← freshReg, ← freshReg)
+  let (lo, hi) := (← freshReg, ← freshReg)
+  pure (.ins [
+    .alu (.cvt 16 32 false) a0 [a], .alu (.cvt 16 32 false) b0 [b],
+    .alu (.shr 32 false) a1 [a, .imm 16], .alu (.shr 32 false) b1 [b, .imm 16],
+    .alu o lo [.reg a0, .reg b0], .alu o hi [.reg a1, .reg b1],
+    .alu (.madLo 32) d [.reg hi, .imm 65536, .reg lo]])
+
 /-- `min` and `max` (S:10065–10250, S:12390–12654, S:14181–14414). On an integer type, at its width, signed when the
 type is (`AluOp.min`, `max`); `.relu.s32` then clamps a negative result to 0 (S:10074, S:10127, S:10166, S:10219). On a
 floating-point type, with `.ftz` and `.NaN`, of two sources or, at `.f32`, three (`Float.Arith.pick`). `.xorsign.abs` of
@@ -320,6 +350,9 @@ S:12551 says. The packed semantics block tests `fA[i]` where the text and the sc
 against S:12551, S:12601, S:14352); the model follows the text, an open corner. Refused by name: `.xorsign` with `.NaN`,
 whose canonical NaN (S:12538) the flip would change. -/
 def minMax (isMax : Bool) : Form := do
+  if let some sg ← one [("s16x2", true), ("u16x2", false)] then
+    let o := if isMax then AluOp.max 16 sg else .min 16 sg
+    return ← packedBinary16 o (← dst (.b 32)) (← src (.b 32)) (← src (.b 32))
   let t ← ty (us16to64 ++ ["f16", "bf16", "f32", "f64", "f16x2", "bf16x2"])
   if t.int then
     let o := if isMax then AluOp.max t.width t.signed else .min t.width t.signed
@@ -452,17 +485,30 @@ def cmpOp (c : String) (ftz : Bool) (t : PTX.Ty) (v : Nat) : R AluOp := do
 
 /-- `.CmpOp{.ftz}` of two sources of type `st` into `d` (`setp`, `set`). On an integer type, `AluOp.setp`, `lo ls hi hs`
 the unsigned `lt le gt ge` (S:7773–7779), only `eq` and `ne` on a bit-size type; on a floating-point type, `AluOp.fsetp`
-with the relations of Tables 24 and 25 (S:7847–7935), giving `v` where it holds. Refused by name: a combining operation
-`.BoolOp` (S:15569, S:15707, S:15711). The destination comes as its reader `d`, read after the qualifiers as the syntax
-writes it (S:15567, S:15705–15706); the operation they name (`cmpOp`) is formed after the sources. -/
-def compare (st : PTX.Ty) (v : Nat) (d : R Reg) : Form := do
+with the relations of Tables 24 and 25 (S:7847–7935), giving `v` where it holds. A single-destination scalar
+`setp` may combine the comparison with a predicate (S:15707–15711). Only
+the last instruction writes the destination, even for `p, a, b, !p`. -/
+def compare (st : PTX.Ty) (v : Nat) (d : R Reg) (predicate : Bool := false) : Form := do
   let c ← need "comparison" cmps
-  refuseQ (["and", "or", "xor"].contains ·) "set/setp .BoolOp (S:15569, S:15707, S:15711)"
+  let combine ← one [("and", AluOp.and 1), ("or", .or 1), ("xor", .xor 1)]
+  if combine.isSome && !predicate then refuse "set .BoolOp (S:15569)"
   let ftz ← ftzOn st
   let p ← d
   let a ← src st
   let b ← src st
-  pure (.ins [.alu (← cmpOp c ftz st v) p [a, b]])
+  if let .f f 2 := st then
+    -- S:15904–15906. For integer destinations the true result occupies all
+    -- 16 bits of its lane, also for BF16 (PTX 9.5 §9.7.8.1, checked on SM90).
+    let o ← cmpOp c ftz (.f f 1) 65535
+    return ← packedBinary16 o p a b
+  let o ← cmpOp c ftz st v
+  let some comb := combine | return .ins [.alu o p [a, b]]
+  let (q, neg) ← predSrc
+  let t ← freshReg
+  let cmp := Instr.alu o t [a, b]
+  if !neg then return .ins [cmp, .alu comb p [.reg t, q]]
+  let u ← freshReg
+  pure (.ins [cmp, .alu (.xor 1) u [q, .imm 1], .alu comb p [.reg t, .reg u]])
 where
   cmps : List (String × String) := ((intCmps ++ unsCmps).map (·.1) ++ fltCmps.map (·.1)).eraseDups.map fun s => (s, s)
 
@@ -470,7 +516,7 @@ where
 second destination `p|q` (S:15706–15707). -/
 def setp : Form := do
   let t ← ty (i16to64 ++ ["f16", "bf16", "f32", "f64"])
-  compare t 1 do
+  compare t 1 (predicate := true) do
     let dO ← next
     if dO matches .pipe .. then refuse "setp's second destination p|q (S:15706-15707)"
     dstOf .pred dO
@@ -479,7 +525,9 @@ def setp : Form := do
 `d`, `1.0` to a floating-point destination, all ones to an integer one, where the comparison holds (S:15588–15590). -/
 def set : Form := do
   let dt ← ty ["u32", "s32", "f32"]
-  let st ← ty ["f16", "bf16", "f32", "f64"]
+  let st ← ty ["f16", "bf16", "f32", "f64", "f16x2", "bf16x2"]
+  if (st matches .f _ 2) && !dt.int then
+    throw "packed set requires an integer destination in this layer"
   compare st (match dt with | .f f _ => oneIn f | t => 2 ^ t.width - 1) (dst dt)
 
 /-- `lop3.b32 d, a, b, c, immLut` (S:16367), whose predicate output, the sink `_|p` included, is refused
