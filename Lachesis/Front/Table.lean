@@ -137,7 +137,7 @@ def tc (f : Form) : Form := do
 /-- Every instruction name the reader reads, with its entry, by subject. -/
 def table : List (String × Form) :=
   -- register computations (`Compute.lean`)
-  [("add", addSub .add .add), ("sub", addSub .sub .sub), ("mul", mul), ("mad", mad), ("div", divRem false), ("rem", divRem true),
+  [("add", addSub .add .add), ("sub", addSub .sub .sub), ("mul", mul), ("mad", mad), ("dp4a", dp4a), ("div", divRem false), ("rem", divRem true),
    ("neg", negAbs true), ("abs", negAbs false), ("min", minMax false), ("max", minMax true), ("fma", fma)] ++
   ([("rcp", Float.Fn.rcp), ("sqrt", .sqrt), ("rsqrt", .rsqrt), ("ex2", .ex2), ("lg2", .lg2), ("tanh", .tanh)].map
     fun (name, g) => (name, approxUn name g)) ++

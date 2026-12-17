@@ -80,17 +80,17 @@ def v (a b : String) : String := k.replace a b
 -- `mad.hi`, `mad.hi.sat.s32` (S:9623-9626).
 #guard refused (v "mad.lo.s32" "mad.hi.s32")
 #guard refused (v "mad.lo.s32" "mad.hi.sat.s32")
--- `setp.BoolOp`, `setp`'s second destination, `set.BoolOp` (S:15706-15711, S:15569).
-#guard refused (v "setp.lt.s32 %p1, %r2, %r3;" "setp.lt.and.s32 %p1, %r2, %r3, %p2;")
+-- Single-destination `setp.BoolOp` is supported. Check `setp`'s second destination, `set.BoolOp` (S:15706-15711, S:15569).
+#guard msg (v "setp.lt.s32 %p1, %r2, %r3;" "setp.lt.and.s32 %p1, %r2, %r3, %p2;") == ""
 #guard refused (v "setp.lt.s32 %p1, %r2, %r3;" "setp.lt.s32 %p1|%p2, %r2, %r3;")
 #guard refused (v "set.lt.u32.f32 %r6, %r2, %r3;" "set.lt.and.u32.f32 %r6, %r2, %r3, %p1;")
 -- `compare` reads the qualifiers before the operands, the destination's included, and forms the operation (`cmpOp`)
--- after them: a `.BoolOp` is refused by name whatever its operands; a missing comparison is not covered before a `p|q`
+-- after them: `set.BoolOp` remains refused by name; a missing comparison is not covered before a `p|q`
 -- or a destination of another kind is refused; a comparison its type lacks fails after a source of another kind.
-#guard (msg (v "setp.lt.s32 %p1, %r2, %r3;" "setp.lt.and.s32;")).startsWith "refused: set/setp .BoolOp"
-#guard (msg (v "setp.lt.s32 %p1, %r2, %r3;" "setp.lt.and.s32 %x, %r2, %r3, %p2;")).startsWith "refused: set/setp .BoolOp"
+#guard (msg (v "setp.lt.s32 %p1, %r2, %r3;" "setp.lt.and.s32;")) != ""
+#guard (msg (v "setp.lt.s32 %p1, %r2, %r3;" "setp.lt.and.s32 %x, %r2, %r3, %p2;")) != ""
 #guard (msg (v "set.lt.u32.f32 %r6, %r2, %r3;" "set.lt.and.u32.f32 %x, %r2, %r3, %p1;")).startsWith
-  "refused: set/setp .BoolOp"
+  "refused: set .BoolOp"
 #guard (msg (v "setp.lt.s32 %p1, %r2, %r3;" "setp.s32 %p1|%p2, %r2, %r3;")).startsWith "no comparison"
 #guard (msg (v "set.lt.u32.f32 %r6, %r2, %r3;" "set.u32.f32 %p1, %r2, %r3;")).startsWith "no comparison"
 #guard (msg (v "setp.lt.s32 %p1, %r2, %r3;" "setp.lo.f32 %p1, %rd1, %rd2;")).startsWith

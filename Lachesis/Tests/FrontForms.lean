@@ -201,7 +201,7 @@ def reluVal (op : String) (x y : Nat) : Option Nat :=
 -- signed, then a negative result 0: `min(−5, 3)` is 0 (an unsigned `min` gives 3), `max(−5, 3)` 3, `max(−5, −3)` 0
 #guard reluVal "min.relu.s32" (2 ^ 32 - 5) 3 == some 0 && reluVal "min.relu.s32" 7 3 == some 3
 #guard reluVal "max.relu.s32" (2 ^ 32 - 5) 3 == some 3 && reluVal "max.relu.s32" (2 ^ 32 - 5) (2 ^ 32 - 3) == some 0
--- `.relu` only on `.s32` of the types read (S:10074–10078; the packed integer types are not read)
+-- `.relu` only on `.s32` of the types read (S:10074–10078; packed .relu is not read)
 #guard verdict (kern "  min.relu.u32 %r1, %r2, %r3;\n") == "fail"
 #guard verdict (kern "  max.relu.s64 %rd1, %rd2, %rd3;\n") == "fail"
 #guard verdict (kern "  min.relu.s16x2 %r1, %r2, %r3;\n") == "fail"
