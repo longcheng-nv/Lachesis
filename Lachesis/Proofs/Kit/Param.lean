@@ -54,19 +54,29 @@ section Values
 
 variable {I : Ids} {E : Type} {G : Exec I E} {r : E}
 
+/-- The local reads-from and return-value constraints used by initial
+byte reconstruction. They impose no conditions on coherence or progress. -/
+structure Exec.ReadRules (G : Exec I E) : Prop where
+  rf_wf : ∀ w l r, G.rf w l r → G.Writes w ∧ G.Reads r ∧ G.In w l ∧ G.In r l
+  rf_total : ∀ r l, G.Reads r → ¬G.IsInit r → G.In r l → ∃ w, G.rf w l r
+  rv_wf : ∀ r, G.Reads r → ¬G.IsInit r → G.Returns (fun w l => G.rf w l r) (G.fp r) (G.rv r)
+
+theorem Exec.WF.readRules (h : G.WF) : G.ReadRules := ⟨h.rf_wf, h.rf_total, h.rv_wf⟩
+
 /-- A read of a footprint of `k > 0` bytes that returns each byte from an initial value, the one of byte `i` the number
 `y`'s byte of significance `i`, returns a number equal to `y` below `256^k`. -/
-theorem rv_of_inits (h : G.Admitted) (hr : G.Reads r) (hi : ¬G.IsInit r) {fp : List I.Loc} (hfp : G.fp r = fp)
+theorem Exec.ReadRules.rv_of_inits (h : G.ReadRules) (hr : G.Reads r) (hi : ¬G.IsInit r) {fp : List I.Loc} (hfp : G.fp r = fp)
     (hpos : 0 < fp.length) (y : Nat) (hsrc : ∀ w l, G.rf w l r → G.IsInit w)
     (hinit : ∀ i l v w, fp[i]? = some l → G.ev w = .init l v → v = .num (y / 256 ^ i % 256))
     (hsp : ∀ l ∈ fp, (G.space l).bits = 8 := by intro l _; rfl) :
-    ∃ x, G.rv r = .num x ∧ x % 256 ^ fp.length = y % 256 ^ fp.length := by
-  have hret := h.wf.rv_wf r hr hi
+    ∃ x, G.rv r = .num x ∧ x % 256 ^ fp.length = y % 256 ^ fp.length ∧
+      x < 2 ^ ((G.fp r).map fun l => (G.space l).bits).sum := by
+  have hret := h.rv_wf r hr hi
   -- each source is the initial value of the byte it gives
   have hsrcv : ∀ w l, G.rf w l r → ∃ i, fp[i]? = some l ∧ G.ev w = .init l (.num (y / 256 ^ i % 256)) := by
     intro w l hrf
     obtain ⟨l', v', hw⟩ := hsrc w l hrf
-    obtain ⟨-, -, hwl, hrl⟩ := h.wf.rf_wf w l r hrf
+    obtain ⟨-, -, hwl, hrl⟩ := h.rf_wf w l r hrf
     simp only [Exec.In, Exec.fp, hw, List.mem_singleton] at hwl
     subst hwl
     simp only [Exec.In, hfp] at hrl
@@ -80,7 +90,7 @@ theorem rv_of_inits (h : G.Admitted) (hr : G.Reads r) (hi : ¬G.IsInit r) {fp : 
   have hb : ∀ i < fp.length, (G.rv r).part 8 i = some (y / 256 ^ i % 256) := fun i hi' => by
     have hl : fp[i]? = some fp[i] := List.getElem?_eq_getElem hi'
     have hsp' : (G.space fp[i]).bits = 8 := hsp fp[i] (List.getElem_mem hi')
-    obtain ⟨w, hrf⟩ := h.wf.rf_total r fp[i] hr hi (by simp [Exec.In, hfp])
+    obtain ⟨w, hrf⟩ := h.rf_total r fp[i] hr hi (by simp [Exec.In, hfp])
     obtain ⟨i', hl', hw⟩ := hsrcv w _ hrf
     have := hbytes w fp[i] i 0 (y / 256 ^ i' % 256) hrf (by rw [hfp]; exact hl) (by simp [Exec.fp, hw])
       (by rw [hsp']; simp [Exec.wv, hw, part_eight, Exec.acc?])
@@ -92,9 +102,22 @@ theorem rv_of_inits (h : G.Admitted) (hr : G.Reads r) (hi : ¬G.IsInit r) {fp : 
   obtain ⟨x, hx⟩ : ∃ x, G.rv r = .num x := by
     have := hb 0 hpos
     cases hrv : G.rv r <;> simp_all [Val.part]
-  refine ⟨x, hx, mod_of_bytes x y _ fun i hi' => ?_⟩
+  obtain ⟨v, hv, bound⟩ := (hret.2 hnobj).1
+  have same := Val.num.inj (hv.symm.trans hx)
+  subst v
+  refine ⟨x, hx, mod_of_bytes x y _ fun i hi' => ?_, bound⟩
   have := hb i hi'
   rw [hx, part_eight] at this; exact Option.some.inj this
+
+/-- A read of a footprint of `k > 0` bytes that returns each byte from an initial value, the one of byte `i` the number
+`y`'s byte of significance `i`, returns a number equal to `y` below `256^k`. -/
+theorem rv_of_inits (h : G.Admitted) (hr : G.Reads r) (hi : ¬G.IsInit r) {fp : List I.Loc} (hfp : G.fp r = fp)
+    (hpos : 0 < fp.length) (y : Nat) (hsrc : ∀ w l, G.rf w l r → G.IsInit w)
+    (hinit : ∀ i l v w, fp[i]? = some l → G.ev w = .init l v → v = .num (y / 256 ^ i % 256))
+    (hsp : ∀ l ∈ fp, (G.space l).bits = 8 := by intro l _; rfl) :
+    ∃ x, G.rv r = .num x ∧ x % 256 ^ fp.length = y % 256 ^ fp.length := by
+  obtain ⟨x, val, eq, _⟩ := h.wf.readRules.rv_of_inits hr hi hfp hpos y hsrc hinit hsp
+  exact ⟨x, val, eq⟩
 
 /-- **A read returning each byte from an initial value returns their number, a leftover byte giving any byte**
 (leftover contents: `Exec.Returns` takes no byte from them): where each source is the initial
