@@ -239,12 +239,24 @@ local macro "placed_fp" : tactic => `(tactic| first
   | exact placed_span ‹_› _ ‹_›)
 
 set_option maxHeartbeats 1000000 in
-/-- **Where an instruction's events lie** for a single CTA. Five arms have nested footprints or special
+/-- **Where an instruction's events lie** for a single CTA. Six arms have nested footprints or special
 allocation events. The rest reduce to the four step constructors and the placement lemmas above. -/
 theorem instr_fp (hp : env.pair = none) {c : Choice i} (h : Instr.step env s i c = some (r, s')) : Fp env s i r := by
   have hss : env.sides = some [.own] := by simp [Env.sides, hp]
   cases i
   case trap => simp [Instr.step] at h
+  case stAsync dst vs mb =>
+    simp only [Instr.step,Option.bind_eq_bind,Option.bind_eq_some_iff,Option.pure_def,
+      Option.some.injEq,Prod.mk.injEq] at h
+    obtain ⟨_,_,_,_,_,_,_,_,_,_,ls,elem,lm,signal,vals,_,rfl,_⟩ := h
+    refine Fp.plain (fun us hu b hb l hl => ?_) (by simp [Beside])
+    simp only [List.mem_singleton] at hu
+    subst us
+    rcases List.mem_append.mp hb with payload | done
+    · obtain ⟨⟨fp,x⟩,pair,rfl⟩ := List.mem_map.mp payload
+      exact placed_elems elem (by simp) fp (List.of_mem_zip pair).1 l hl
+    · obtain rfl := List.mem_singleton.mp done
+      exact placed_bytes signal (by simp) l hl
   case cpAsync dst src k n =>
     simp only [Instr.step, Option.bind_eq_bind, Option.bind_eq_some_iff, Option.pure_def] at h
     obtain ⟨_, -, _, -, _, -, ld, hld, _, -, h⟩ := h
