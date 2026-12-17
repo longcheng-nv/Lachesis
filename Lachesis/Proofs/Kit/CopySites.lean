@@ -47,13 +47,15 @@ def Signal (op : Op Nat .unit) :=
 
 /-- Linear, non-multicast bulk copies from global into cluster shared
 memory, with a mandatory completion object and no multicast routing. -/
-theorem bulk (line : e.code[s.pc]? = some (g,.cpBulk .cluster (.sp .global)
+theorem bulkExact (line : e.code[s.pc]? = some (g,.cpBulk .cluster (.sp .global)
       dst src (.bytes size) (some mb) none false))
     (v : Valid e s r u) (issued : us ∈ r.unit) (mem : b ∈ us)
     (wr : b.op.writes = true) (hit : l ∈ b.fp) :
     (∃ a n j, s.val e dst = some a ∧ s.val e size = some n ∧ j < n%2^32 ∧
       b.op = .copy 0 ∧ e.locate .cluster 1 (a+j) = some l) ∨
-    (∃ a, s.val e mb = some a ∧ Signal b.op ∧
+    (∃ a n v, s.val e mb = some a ∧ s.val e size = some n ∧
+      e.mbar .cluster a = some b.fp ∧
+      b.op = .rmw (.strong (.relaxed,.release) .cluster) (.mb 0 (-((n%2^32 : Nat) : Int))) none v ∧
       ∃ j < 8, e.locate .cluster 1 (a+j) = some l) := by
   unfold Valid at v
   rw [line] at v
@@ -90,7 +92,8 @@ theorem bulk (line : e.code[s.pc]? = some (g,.cpBulk .cluster (.sp .global)
     subst b
     simp [Option.bind_eq_some_iff] at hb
     obtain ⟨fp,loc,rfl⟩ := hb
-    exact .inr ⟨_,addrEq,⟨_,_,rfl⟩,byte loc hit⟩
+    refine .inr ⟨_,_,w,addrEq,hn,loc,?_,byte loc hit⟩
+    simp [Access.signal]
   · split at fill
     · simp at fill
     simp at fill
@@ -99,5 +102,17 @@ theorem bulk (line : e.code[s.pc]? = some (g,.cpBulk .cluster (.sp .global)
     simp [List.partition_eq_filter_filter] at mem
     obtain ⟨⟨_,_,rfl⟩,bad⟩ := mem
     cases bad
+
+theorem bulk (line : e.code[s.pc]? = some (g,.cpBulk .cluster (.sp .global)
+      dst src (.bytes size) (some mb) none false))
+    (v : Valid e s r u) (issued : us ∈ r.unit) (mem : b ∈ us)
+    (wr : b.op.writes = true) (hit : l ∈ b.fp) :
+    (∃ a n j, s.val e dst = some a ∧ s.val e size = some n ∧ j < n%2^32 ∧
+      b.op = .copy 0 ∧ e.locate .cluster 1 (a+j) = some l) ∨
+    (∃ a, s.val e mb = some a ∧ Signal b.op ∧
+      ∃ j < 8, e.locate .cluster 1 (a+j) = some l) := by
+  rcases bulkExact line v issued mem wr hit with dst | ⟨a,n,w,addr,_,_,op,h⟩
+  · exact .inl dst
+  exact .inr ⟨a,addr,⟨_,w,op⟩,h⟩
 
 end Lachesis.CopySites
