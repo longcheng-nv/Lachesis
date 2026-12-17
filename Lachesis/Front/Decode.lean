@@ -415,6 +415,9 @@ def sregOf (K : Clusters) (block : Nat × Nat × Nat) (c : Nat) (env : Env Reg L
     | .clusterNctarank => PTX.vol K.shape
     | .lanemask .le => 2 ^ (env.lane.val + 1) - 1
     | .lanemask .ge => 2 ^ 32 - 2 ^ env.lane.val
+    | .lanemask .lt => 2 ^ env.lane.val - 1
+    | .lanemask .gt => 2 ^ 32 - 2 ^ (env.lane.val + 1)
+    | .lanemask .eq => 2 ^ env.lane.val
 
 /-- The launch a thread sees at its CTA and thread indices, in the launch's clusters `K`. The clusters tile the grid
 (`PTX.checkLaunchDirectives` checks it), and the caller supplies the number of the CTA's warps, the cluster's threads
@@ -434,13 +437,13 @@ def threadEnv (K : Clusters) (block : Nat × Nat × Nat) (c t : Nat) (code : Lis
 /-- The special registers a launch fixes for each thread, which `sregOf` gives: "predefined, read-only" registers
 "initialized with" the thread's place and the launch's shape (S:46588–47410). They are `%tid`, `%ntid`, `%ctaid`,
 `%nctaid` (each `.x`, `.y`, `.z`), `%laneid`, `%clusterid`, `%nclusterid` (each `.x`, `.y`, `.z`), `%cluster_ctaid`,
-`%cluster_nctaid` (each `.x`, `.y`, `.z`), `%cluster_ctarank`, `%cluster_nctarank`, and `%lanemask_{le,ge}`. -/
+`%cluster_nctaid` (each `.x`, `.y`, `.z`), `%cluster_ctarank`, `%cluster_nctarank`, and `%lanemask_{le,ge,lt,gt,eq}`. -/
 def launched : List PTX.SReg :=
   [.tid .x, .tid .y, .tid .z, .ntid .x, .ntid .y, .ntid .z, .ctaid .x, .ctaid .y, .ctaid .z,
    .nctaid .x, .nctaid .y, .nctaid .z, .clusterid .x, .clusterid .y, .clusterid .z,
    .nclusterid .x, .nclusterid .y, .nclusterid .z, .laneid, .clusterCtaid .x, .clusterCtaid .y, .clusterCtaid .z,
    .clusterNctaid .x, .clusterNctaid .y, .clusterNctaid .z, .clusterCtarank, .clusterNctarank, .lanemask .le,
-   .lanemask .ge]
+   .lanemask .ge, .lanemask .lt, .lanemask .gt, .lanemask .eq]
 
 /-! ## Reading a program -/
 

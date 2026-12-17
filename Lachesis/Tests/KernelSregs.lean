@@ -196,6 +196,47 @@ theorem brx_targets :
        ((ℓ.env d 0 0).code[6]?).map (fun (_, i) => i matches .alu ..))) =
     some (2, [[4, 6]], some true, some true) := by native_decide
 
+/-- Check the values installed at launch, including the warp boundary at thread 32.
+The launch contains two complete warps. All five masks are independent of the active set. -/
+def masks : String := "
+.version 8.7
+.target sm_90
+.address_size 64
+.visible .entry masks()
+{
+  .reg .b32 %r<5>;
+  mov.u32 %r0, %lanemask_lt;
+  mov.u32 %r1, %lanemask_le;
+  mov.u32 %r2, %lanemask_eq;
+  mov.u32 %r3, %lanemask_ge;
+  mov.u32 %r4, %lanemask_gt;
+  ret;
+}
+"
+
+theorem masks_decode : (decodeKernelText masks).toOption.map (·.sregs) =
+    some [.lanemask .lt, .lanemask .le, .lanemask .eq, .lanemask .ge, .lanemask .gt] := by
+  native_decide
+
+theorem mask_bits :
+    (decodeKernelText masks).toOption.map (fun d =>
+      (List.range 64).all fun t =>
+        let s := (ℓ.env d 0 t).start
+        let lane := t % 32
+        (List.range 32).all fun i =>
+          let bit := fun r => (s.regs r).map (fun v => v.testBit i)
+          [bit 0, bit 1, bit 2, bit 3, bit 4] ==
+          [decide (i < lane), decide (i ≤ lane), decide (i = lane),
+           decide (i ≥ lane), decide (i > lane)].map some) = some true := by
+  native_decide
+
+theorem mask_unknown :
+    (decodeKernelText (masks.replace "%lanemask_lt" "%lanemask_bad")).toOption.isSome = false := by
+  native_decide
+
+#print axioms masks_decode
+#print axioms mask_bits
+#print axioms mask_unknown
 #print axioms decodes
 #print axioms initial_37
 #print axioms initial_0
