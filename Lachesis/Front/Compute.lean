@@ -512,10 +512,26 @@ def compare (st : PTX.Ty) (v : Nat) (d : R Reg) (predicate : Bool := false) : Fo
 where
   cmps : List (String × String) := ((intCmps ++ unsCmps).map (·.1) ++ fltCmps.map (·.1)).eraseDups.map fun s => (s, s)
 
-/-- `setp.CmpOp{.ftz}.type p, a, b` (S:15697–15784, S:16047–16050): `compare` into a predicate. Refused by name: a
-second destination `p|q` (S:15706–15707). -/
+/-- `setp.CmpOp{.ftz}.type p, a, b` (S:15697–15784, S:16047–16050): `compare` into a predicate. A scalar
+second destination `p|q` stays refused (S:15706–15707). Packed forms require the pair. -/
 def setp : Form := do
-  let t ← ty (i16to64 ++ ["f16", "bf16", "f32", "f64"])
+  let t ← ty (i16to64 ++ ["f16", "bf16", "f32", "f64", "f16x2", "bf16x2"])
+  if let .f f 2 := t then
+    -- PTX ISA §9.7.8.2: p and q are two comparisons, not complements.
+    -- Refuse guards since the first predicate may itself guard the second write.
+    if (← read).guarded then refuse "guarded packed setp"
+    let rel ← need "comparison" fltCmps
+    let ftz ← ftzOn t
+    let .pipe p q ← next | throw "packed setp requires two predicates"
+    let (lo, hi) := (← dstOf .pred p, ← dstOf .pred q)
+    let (a, b) := (← src t, ← src t)
+    let (x, y) := (← freshReg, ← freshReg)
+    let cmp := AluOp.fsetp rel f ftz 1
+    return .ins [
+      .alu (.cvt 16 32 false) x [a], .alu (.cvt 16 32 false) y [b],
+      .alu cmp lo [.reg x, .reg y],
+      .alu (.shr 32 false) x [a, .imm 16], .alu (.shr 32 false) y [b, .imm 16],
+      .alu cmp hi [.reg x, .reg y]]
   compare t 1 (predicate := true) do
     let dO ← next
     if dO matches .pipe .. then refuse "setp's second destination p|q (S:15706-15707)"

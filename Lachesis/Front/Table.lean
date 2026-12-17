@@ -161,7 +161,7 @@ def table : List (String × Form) :=
    ("cp.async.bulk", cpBulk), ("cp.async.bulk.tensor", cpTensor), ("cp.async.bulk.commit_group", groupCommit true),
    ("cp.async.bulk.wait_group", groupWait true), ("cp.async", cpAsync), ("cp.async.commit_group", groupCommit false),
    ("cp.async.wait_group", groupWait false), ("cp.async.wait_all", asyncWaitAll), ("cp.async.mbarrier.arrive", asyncArrive),
-   ("cp.reduce.async.bulk", cpReduce), ("prefetch", prefetchMap),
+   ("cp.reduce.async.bulk", cpReduce), ("prefetch", prefetch),
    ("tcgen05.mma", tc tcMma), ("tcgen05.commit", tc tcCommit),
    ("tcgen05.alloc", tc tcAlloc), ("tcgen05.dealloc", tc tcDealloc), ("tcgen05.relinquish_alloc_permit", tc tcRelinquish),
    ("tcgen05.ld", tc (tcLdSt true)), ("tcgen05.st", tc (tcLdSt false)), ("tcgen05.wait::ld", tc (tcWait false)),
