@@ -85,6 +85,49 @@ def Opd.wordsList : List Opd → List String
   | x :: xs => x.words ++ Opd.wordsList xs
 end
 
+
+/-- A cache-policy descriptor is opaque. Only this literal policy and the
+    matching final operand of this copy form are admitted. D-POL assumes
+    PTX-valid launches and ignores cache residency and replacement. -/
+private def policyReg (s : Stmt) : Option String := do
+  guard (s.op == ["createpolicy","fractional","L2::evict_first","b64"])
+  let [.word r, .word "1.0"] := s.opds | none
+  pure r
+
+private def policyCopy := ["cp","async","bulk","shared::cluster","global",
+  "mbarrier::complete_tx::bytes"]
+
+/-- Check uses before erasing descriptor bits. A unique .b64 declaration
+    excludes shadowing. No register is available as an untyped policy.
+    The self-move keeps both the guard and the dependency on a defined
+    descriptor, even if control flow bypasses its only producer. -/
+def lowerPolicies (items : List BItem) : Except String (List BItem) := do
+  let keys := items.filterMap fun | .stmt s => policyReg s | _ => none
+  if keys.isEmpty then return items
+  let regs : List (String × Nat × PTX.Ty) := items.flatMap fun
+    | .decl d => if d.space == "reg" then regNamesOf d 0 else []
+    | _ => []
+  for k in keys do
+    let [(_,_,PTX.Ty.b 64)] := regs.filter (·.1 == k) |
+      throw "refused: cache policy needs a unique .b64 register"
+    if keys.count k != 1 then throw "refused: multiple policy producers"
+  let leaks := fun (ops : List Opd) => (Opd.wordsList ops).any keys.contains
+  let mut out : Array BItem := #[]
+  for item in items do
+    let .stmt s := item | out := out.push item; continue
+    if s.guard.any (fun g => keys.contains g.1) then throw "refused: policy guard"
+    if let some k := policyReg s then
+      out := out.push (.stmt { s with op := ["mov","b64"], opds := [.word k,.word "0"] })
+    else if s.op == policyCopy ++ ["L2::cache_hint"] then
+      let [a,b,c,d,.word k] := s.opds | throw "refused: cache policy operand"
+      if !keys.contains k || leaks [a,b,c,d] then throw "refused: unvalidated policy use"
+      out := out.push (.stmt { s with op := ["mov","b64"], opds := [.word k,.word k] })
+      out := out.push (.stmt { s with op := policyCopy, opds := [a,b,c,d] })
+    else
+      if leaks s.opds then throw "refused: policy bits exposed or overwritten"
+      out := out.push item
+  return out.toList
+
 /-- The words a body's statements name, in order. -/
 def bodyWords (items : List BItem) : List String :=
   items.flatMap fun | .stmt st => (st.guard.map (·.1)).toList ++ Opd.wordsList st.opds | _ => []
@@ -273,6 +316,7 @@ def decodeKernelText (text : String) (name : Option String := none) : Except Str
   if declarations.any (·.space == "param") then throw "not covered: a .param variable outside an .entry (S:3084-3087)"
   if declarations.any (·.space == "reg") then throw "refused: a .reg at module scope (ptxas: \"not allowed with ABI\")"
   checkVarDecls declarations ps body (some entry)
+  let body ← lowerPolicies body
   let modDecls := declarations.filter (·.space != "const")
   let (texts, decls) ← varsOf (modDecls ++ ps ++ bodyVars body)
   let names := apart texts
