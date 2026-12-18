@@ -235,7 +235,10 @@ theorem table_ok : ∀ p ∈ table, Emits p.2 := by
       Lean.Elab.Tactic.unfoldTarget reader
     checkForms
   all_goals first
-    | exact alu_safe _ _ _ | exact flt_safe _ _ _ | exact compare_safe _ _ _ | exact mixed_safe _ _ _
+    | exact alu_safe _ _ _ | exact flt_safe _ _ _ | exact compare_safe _ _ _ _ | exact mixed_safe _ _ _
     | exact runtime_raw (by assumption)
+    | (unfold packedBinary16; checkForms)
+    | (unfold prefetchMap; checkForms)
+    | (rintro _ _ _ (rfl | rfl | rfl) <;> trivial)
 
 end Lachesis.Realizable.Reader

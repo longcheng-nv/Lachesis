@@ -48,7 +48,7 @@ private theorem of_slots {xs : Array String} {l : PTX.MemLayout} {V : Vars}
 
 theorem source_placed {text : String} {V : Vars} (h : Source text V) : Placed V := by
   obtain ⟨ver,ts,rest,xs,n,ps,dirs,body,ds,texts,decls,named,others,j,l,
-    _,_,htops,he,hd,hv,hn,hl,hV⟩ := h
+    _,_,htops,he,hd,hv,⟨_,_,hn⟩,hl,hV⟩ := h
   have all := tops htops
   have hp : (∀ p ∈ ps, Legal p) ∧ LegalBody body := all _ he
   have hh : ∀ d ∈ ds ++ ps ++ bodyVars body, Legal d := by

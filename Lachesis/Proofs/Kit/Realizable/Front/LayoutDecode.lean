@@ -29,13 +29,56 @@ theorem skip_if {α : Type} {p : Prop} [Decidable p] {x y : Except String α} {r
   · exact (hx h).elim
   · exact h
 
+private theorem preserve {xs : List BItem} {acc out : Array BItem}
+    {f : BItem → Array BItem → Except String (ForInStep (Array BItem))}
+    (step : ∀ item a v, f item a = .ok v →
+      ∃ b, v = .yield b ∧ bodyVars b.toList = bodyVars a.toList ++ bodyVars [item])
+    (run : forIn xs acc f = .ok out) :
+    bodyVars out.toList = bodyVars acc.toList ++ bodyVars xs := by
+  induction xs generalizing acc with
+  | nil =>
+    rw [List.forIn_nil] at run
+    obtain rfl := pure_ok.mp run
+    simp [bodyVars]
+  | cons i is ih =>
+    rw [List.forIn_cons] at run
+    obtain ⟨v,h,tail⟩ := bind_ok.mp run
+    obtain ⟨b,rfl,eq⟩ := step i acc v h
+    rw [ih (acc := b) tail,eq,List.append_assoc]
+    simp [bodyVars,List.filterMap_cons]
+    split <;> simp
+
+set_option maxHeartbeats 2000000 in
+/-- Lowering a policy may insert statements but cannot add, reorder or
+remove any storage declarations. -/
+theorem lower_vars {xs ys : List BItem} (h : lowerPolicies xs = .ok ys) :
+    bodyVars ys = bodyVars xs := by
+  unfold lowerPolicies at h
+  dsimp only at h
+  split at h
+  · obtain rfl := pure_ok.mp h
+    rfl
+  obtain ⟨_,_,h⟩ := bind_ok.mp h
+  obtain ⟨out,loop,h⟩ := bind_ok.mp h
+  obtain rfl := pure_ok.mp h
+  suffices hh : bodyVars out.toList = bodyVars (#[] : Array BItem).toList ++ bodyVars xs by
+    simpa [bodyVars] using hh
+  refine preserve ?_ loop
+  intro item a v hx
+  cases item <;> dsimp only at hx
+  all_goals repeat' first | contradiction | split at hx
+  all_goals
+    obtain rfl := pure_ok.mp hx
+    refine ⟨_,rfl,?_⟩
+    simp [bodyVars]
+
 def Source (text : String) (V : Vars) : Prop :=
   ∃ ver ts rest tops name ps dirs body ds texts decls named users j layout,
     lex text = some (.word ".version" :: .word ver :: .word ".target" :: ts) ∧
     targetsOf ts = .ok rest ∧ topsOf rest = .ok tops ∧ Top.entry name ps dirs body ∈ tops ∧
     (∀ d ∈ ds, Top.decl d ∈ tops) ∧
     varsOf (ds ++ ps ++ bodyVars body) = .ok (texts,decls) ∧
-    namedOf texts decls users body = .ok named ∧
+    (∃ ys, lowerPolicies body = .ok ys ∧ namedOf texts decls users ys = .ok named) ∧
     PTX.buildLayout (decls.drop j ++ decls.take j) named = .ok layout ∧
     Vars.of (apart texts) layout = .ok V
 
@@ -48,7 +91,7 @@ theorem decoded {text : String} {d : KDecoded} (hd : decodeKernelText text = .ok
         (readBody E d.V F n vs body).run s = .ok ((b,l,n',k,v',fr),s') →
         codeOf [b] = .ok (code,ys) → ∀ p ∈ code, P p.2) →
       ∀ p ∈ d.body, P p.2 := by
-  unfold decodeKernelText at hd
+  unfold decodeKernelText decodeKernelTextAt at hd
   split at hd
   swap
   · cases hd
@@ -71,11 +114,14 @@ theorem decoded {text : String} {d : KDecoded} (hd : decodeKernelText text = .ok
   obtain ⟨_,_,hd⟩ := bind_ok.mp hd
   obtain ⟨_,_,hd⟩ := bind_ok.mp hd
   obtain ⟨_,_,hd⟩ := bind_ok.mp hd
+  have hd := skip_if hd (fun e => by cases e)
   extract_lets _ at hd
   obtain ⟨_,_,hd⟩ := bind_ok.mp hd
   repeat have hd := skip_if hd (fun e => by cases e)
   obtain ⟨_,_,hd⟩ := bind_ok.mp hd
+  obtain ⟨adjusted,lowered,hd⟩ := bind_ok.mp hd
   obtain ⟨⟨texts,decls⟩,hvars,hd⟩ := bind_ok.mp hd
+  rw [lower_vars lowered] at hvars
   obtain ⟨named,hnamed,hd⟩ := bind_ok.mp hd
   obtain ⟨layout,hlayout,hd⟩ := bind_ok.mp hd
   obtain ⟨V,hV,hd⟩ := bind_ok.mp hd
@@ -87,7 +133,7 @@ theorem decoded {text : String} {d : KDecoded} (hd : decodeKernelText text = .ok
     obtain ⟨top,hm,h⟩ := hin
     cases top <;> simp only [reduceCtorEq,Option.some.injEq,Prod.mk.injEq,Option.all_none,ite_true] at h
     obtain ⟨rfl,rfl,rfl,rfl⟩ := h
-    refine ⟨_,_,rest,tops,_,_,_,_,_,texts,decls,named,_,_,layout,hts,htargets,htops,hm,?_,hvars,hnamed,hlayout,hV⟩
+    refine ⟨_,_,rest,tops,_,_,_,_,_,texts,decls,named,_,_,layout,hts,htargets,htops,hm,?_,hvars,⟨_,lowered,hnamed⟩,hlayout,hV⟩
     intro d h
     obtain ⟨top, member, reads⟩ := List.mem_filterMap.mp (List.mem_of_mem_filter h)
     cases top <;> simp only [reduceCtorEq, Option.some.injEq] at reads
