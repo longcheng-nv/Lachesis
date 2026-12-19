@@ -99,8 +99,10 @@ theorem flt_safe (o s t) : Emits (fltBin o s t) := by
   checkForms
   all_goals first | exact alu_safe _ _ _ | exact mixed_safe _ _ _
 
-theorem compare_safe (st v d) : Emits (Front.compare st v d) := by
+theorem compare_safe (st v d pred) : Emits (Front.compare st v d pred) := by
   unfold Front.compare
+  checkForms
+  unfold packedBinary16
   checkForms
 
 theorem mov_safe : Emits mov := by

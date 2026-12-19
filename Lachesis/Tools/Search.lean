@@ -233,6 +233,7 @@ def Instr.srcs : Instr R → List (Src R)
   | .waitLoop _ _ d a _ x body p _ t => a :: x :: (t.toList ++ (waitSrcs p body).filter (fun a => a.reg? != some d))
   | .mbTx _ _ _ a x | .mbInit a x
   | .alloc a x | .dealloc a x => [a, x]
+  | .stAsync a xs mb => a :: mb :: xs
   | .cpAsync a x _ n => [a, x, n]
   | .arrive _ _ _ a n tx => [a, n, tx]
   | .st _ _ _ a xs | .tcSt _ a _ _ xs | .stmatrix _ a xs => a :: xs
@@ -509,6 +510,7 @@ def choices (env : Env R L) (s : TState R) (syncs : BarId → Nat) (supplied : N
   | .atom _ _ k .. => (readChoices k (ask' 0) dom, false)
   | .red _ _ _ m .. => ([(List.range m).map ask], false)
   | .test .. | .mbInval _ | .mbTx .. => ([ask 0], false)
+  | .stAsync _ xs _ => ([ask (xs.length + 1)], false)
   | .cpAsync .. => ([ask 1], false)
   -- the issues, one per unit, then each unit's signal (`Env.dests`) or its read and copy (`Env.sides`)
   | .commit _ cm =>

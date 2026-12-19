@@ -123,7 +123,16 @@ the front end takes reads it (D-RT); its sources are read as `st`'s and dropped.
 other variable, a kernel parameter included (read-only, S:2921–2928). A weak `.b128` is one access of 16 bytes
 (D-B128, at `ld`). -/
 def st : Form := do
-  refuseQ (· == "async") "st.async (S:18538)"
+  if ← flag "async" then
+    ignore ["weak"] "default store semantics"
+    need "space" [("shared::cluster", ())]
+    need "completion" [("mbarrier::complete_tx::bytes", ())]
+    let n := if ← flag "v4" then 4 else 1
+    need "type" [("b32", ())]
+    let a ← mem .cluster
+    let vs ← vecOf n (← next)
+    let xs ← vs.mapM (srcOf (.b 32))
+    return .ins [.stAsync a xs (← mem .cluster)]
   refuseQ (· == "bulk") "st.bulk (S:18753-18800)"
   if (← oneOf ["param", "param::func"]).isSome then
     let n := (← one [("v2", 2), ("v4", 4)]).getD 1

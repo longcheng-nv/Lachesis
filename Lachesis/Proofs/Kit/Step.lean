@@ -452,9 +452,9 @@ theorem mem_zip_map {α β : Type} {l : List α} {g : α → β} {p : α} {v : �
 
 /-- An `f32` rounding gives a 32-bit word: a finite value's bits, or an infinity's. -/
 theorem roundD_f32 {s q : Int} {v : Nat} (h : Numerics.roundD Float.f32 s q = some v) : v < 2 ^ 32 := by
-  have hm : Float.f32.maxFin = 2139095039 := by native_decide
-  have hs : ∀ n, Float.f32.sign n ≤ 2147483648 := by intro n; cases n <;> native_decide
-  have hi : ∀ n, (Float.f32.inf n).all (· < 2 ^ 32) = true := by intro n; cases n <;> native_decide
+  have hm : Float.f32.maxFin = 2139095039 := by decide +kernel
+  have hs : ∀ n, Float.f32.sign n ≤ 2147483648 := by intro n; cases n <;> decide +kernel
+  have hi : ∀ n, (Float.f32.inf n).all (· < 2 ^ 32) = true := by intro n; cases n <;> decide +kernel
   unfold Numerics.roundD at h
   dsimp only at h
   rw [hm] at h

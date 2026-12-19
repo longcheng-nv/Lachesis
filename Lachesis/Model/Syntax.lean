@@ -112,7 +112,7 @@ An MMA's issue carries what PTX's pipelined pairs compare (S:41163–41197): the
 Memory address `a` when A lies there ("same address", S:41183). K is not part of an accumulator's shape: on the B300,
 MMAs of K16 and K32 at one address and N kept issue order (T942). A `tcgen05.cp`'s issue carries its Tensor Memory
 address. -/
-inductive AsyncOp | bulkMb | bulkGroup | tryCancel (r : Nat) | cpAsync | cpArrive
+inductive AsyncOp | storeMb | bulkMb | bulkGroup | tryCancel (r : Nat) | cpAsync | cpArrive
   | mma (d : Nat) (shape : Nat × Nat) (a : Option Nat)
   | tcCp (d : Nat)
   | tcLd | tcSt | commit
@@ -131,7 +131,7 @@ def AsyncOp.committed : AsyncOp → Bool
 /-- Whether the operation acts in the asynchronous proxy (S:7056–7066): bulk copies and `tcgen05` operations do;
 `cp.async` acts in the generic proxy. -/
 def AsyncOp.asyncProxy : AsyncOp → Bool
-  | .cpAsync | .cpArrive => false
+  | .cpAsync | .cpArrive | .storeMb => false
   | _ => true
 
 /-- An issue that completes as a bulk copy does (S:20841–20843; `Exec.IsBulk`): a bulk copy or reduction, and a
@@ -584,6 +584,8 @@ inductive Instr (R : Type)
   (S:6801–6803), so causality does not order it (`Exec.IsNc`). A program that writes what such a load reads is faulty
   (`Exec.NcWritten`). -/
   | ldNc (k : Nat) (ds : List R) (a : Src R)
+  /-- Weak b32 or v4.b32 cluster store, completion credited in bytes. -/
+  | stAsync (a : Src R) (vs : List (Src R)) (mb : Src R)
   /-- `st{.sem}{.scope}{.space}{.vN}.T [a], v`: one store of `k` bytes per source (S:6857–6860), a wider source cut to
   the size of `.T` (S:8063–8064). -/
   | st (sem : Strength Wr) (sp : Win) (k : Nat) (a : Src R) (vs : List (Src R))

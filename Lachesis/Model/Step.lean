@@ -324,7 +324,7 @@ operand plays a part): the value each read returns, a meeting's instance, and th
 @[reducible] def Choice {R : Type} : Instr R → Type
   | .st .. | .unpack .. | .clcQuery .. | .bra _ | .brx .. | .fence _ | .mbInit .. | .mapa .. | .groupCommit _ | .asyncWait _
     | .prefetchMap _ | .exit | .trap => Unit
-  | .test .. | .mbInval _ | .mbTx .. | .cpAsync .. => Val
+  | .test .. | .mbInval _ | .mbTx .. | .cpAsync .. | .stAsync .. => Val
   | .red .. | .commit .. | .tcCp .. => List Val
   | .ld .. | .ldNc .. => List (Val × Nat)
   | .atom .. | .arrive .. => Val × Nat
@@ -740,6 +740,19 @@ A deallocation at an address of the Tensor Memory that holds no allocation does 
 def Instr.step (env : Env R L) (s : TState R) : (i : Instr R) → Choice i → Option (StepOut L × TState R)
   | .ld sem sp k ds a, cs => loadStep env s sp k ds a cs fun l v => .acc ⟨l, .read sem .ret v⟩
   | .ldNc k ds a, cs => loadStep env s (.sp .global) k ds a cs fun l v => .acc ⟨l, .nc v⟩
+  | .stAsync a xs mb, v => do
+    guard (1 < env.cluSize ∧ (xs.length = 1 ∨ xs.length = 4))
+    let dst ← s.val env a
+    let bar ← s.val env mb
+    let rank ← env.rank dst
+    guard (rank < env.cluSize ∧ env.rank bar = some rank)
+    let ls ← env.elems .cluster 4 xs.length dst
+    let lm ← env.mbar .cluster bar
+    let vals ← xs.mapM (s.val env)
+    let writes := (ls.zip vals).map fun (l, x) =>
+      (⟨l, .write .weak (x % 2 ^ 32)⟩ : Access L Nat .unit)
+    let done : Access L Nat .unit := Access.signal lm (.mb 0 (-(4 * xs.length : Nat) : Int)) v
+    pure (⟨[[.issue .storeMb]], [writes ++ [done]]⟩, s.adv)
   | .st sem sp k a xs, () => do
     let ls ← env.elems sp k xs.length (← s.val env a)
     let xs ← xs.mapM (s.val env)

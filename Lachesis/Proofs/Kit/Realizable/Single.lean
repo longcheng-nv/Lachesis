@@ -255,11 +255,65 @@ private theorem tcCp_accepted {env : Env Reg Loc} (hside : env.sides = some [.ow
   simp only [Instr.step,ha,hd,hc,hside,hg,hu',Option.bind_eq_bind,Option.bind_some,Option.pure_def,Accepted]
   exact ⟨issues hs,rfl,rfl,by simp⟩
 
+private def stored (p : List Loc × Nat) : Access Loc Nat .unit :=
+  ⟨p.1,.write .weak (p.2 % 2^32)⟩
+
+/-- Choose the barrier read in the memory *after* the entire vector
+of stores, even if the signal's footprint overlaps a destination. -/
+private theorem storeScan (hm : M.Ok) (xs : List (List Loc × Nat)) (n : Nat)
+    {ls : List Loc} {w : Win} (hw : ∀ l ∈ ls, Layout.Data w l)
+    (nd : ∀ p ∈ xs, p.1.Nodup) :
+    ∃ v, ∀ src : Nat → Val, Scan d M
+      ((xs.map stored ++ [Access.signal ls (.mb 0 (-(4 * n : Nat) : Int)) v]).map (effect src)) := by
+  induction xs generalizing M with
+  | nil =>
+    obtain ⟨v,hv⟩ := read (d:=d) hm hw
+    exact ⟨v,fun _ => ⟨okRead hv rfl rfl,trivial⟩⟩
+  | cons p xs ih =>
+    obtain ⟨v,tail⟩ := ih (hm.put (nd p (by simp)) (.num (p.2 % 2^32)))
+      (fun q hq => nd q (List.mem_cons_of_mem _ hq))
+    exact ⟨v,fun src => ⟨okWrite rfl rfl,tail src⟩⟩
+
+private theorem storeOrder (xs : List (List Loc × Nat)) (ls : List Loc) (n : Nat) (v : Val) :
+    let bs := xs.map stored ++ [Access.signal ls (.mb 0 (-(4 * n : Nat) : Int)) v]
+    byTier id bs = bs := by
+  have tiers (k : Nat) : (xs.map stored).filter (fun b => Real.tier (id b) == k) =
+      if 2 = k then xs.map stored else [] := by
+    split
+    · rename_i e
+      subst k
+      exact List.filter_eq_self.mpr (by intro b hb; obtain ⟨_,_,rfl⟩ := List.mem_map.mp hb; rfl)
+    · rename_i ne
+      apply List.filter_eq_nil_iff.mpr
+      intro b hb h
+      obtain ⟨_,_,rfl⟩ := List.mem_map.mp hb
+      exact ne (beq_iff_eq.mp h)
+  simp only [byTier,List.range_succ,List.range_zero,List.flatMap_append,List.flatMap_nil,
+    List.flatMap_cons,List.filter_append,tiers]
+  simp [Real.tier,Access.signal,Upd.obj]
+
+private theorem storeAsync (geo : Layout.Facts ℓ d) (hm : M.Ok) {dst xs mb v}
+    (h : Instr.step (ℓ.env d c t) s (.stAsync dst xs mb) v = some (r,z)) :
+    ∃ q, Accepted d M s (Instr.step (ℓ.env d c t) s (.stAsync dst xs mb) q) := by
+  simp only [Instr.step,Option.bind_eq_bind,Option.bind_eq_some_iff,Option.pure_def] at h
+  obtain ⟨_,g,_,hd,_,hb,_,hr,_,g',ls,he,lm,hb',vs,hv,_⟩ := h
+  obtain ⟨q,hq⟩ := storeScan (d:=d) hm (ls.zip vs) xs.length (geo.bytes hb').2.2
+    (fun p hp => ((geo.elems he).2 _ (List.of_mem_zip hp).1).1)
+  refine ⟨q,?_⟩
+  simp only [Instr.step,g,hd,hb,hr,g',he,hb',hv,Option.bind_eq_bind,Option.bind_some,Option.pure_def,Accepted]
+  refine ⟨?_,rfl,rfl,by simp⟩
+  let bs := (ls.zip vs).map stored ++ [Access.signal lm (.mb 0 (-(4 * xs.length : Nat) : Int)) q]
+  apply issues (us:=[bs]) (i:=.storeMb)
+  simp only [List.flatMap_cons,List.flatMap_nil,List.append_nil,unitSteps]
+  rw [show byTier id bs = bs from storeOrder _ _ _ _]
+  exact hq _
+
 set_option maxHeartbeats 1800000 in
 theorem active (geo : Layout.Facts ℓ d) (hm : M.Ok) {choice : Choice i}
     (hi : independent i) (h : Instr.step (ℓ.env d c t) s i choice = some (r,z)) :
     ∃ q, Accepted d M s (Instr.step (ℓ.env d c t) s i q) := by
   cases i <;> try cases hi
+  case stAsync => exact storeAsync geo hm h
   case cpBulk => exact bulk geo hm h
   case cpAsync => exact async geo hm h
   case cpReduce =>

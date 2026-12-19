@@ -168,6 +168,15 @@ theorem writes (geo : Layout.Facts ℓ d) {s z : TState Reg} {i : Instr Reg} {ch
     intro x hx
     obtain ⟨⟨l,_⟩,hz,rfl⟩ := List.mem_map.mp hx
     exact ⟨⟨_,((geo.elems he).2 l (List.of_mem_zip hz).1).2.2⟩, fun hw => by cases hw⟩
+  case stAsync =>
+    obtain ⟨_,_,_,_,_,_,_,_,_,_,_,he,_,hm,_,_,rfl,_⟩ := h
+    apply issue
+    intro b hb
+    rcases List.mem_append.mp hb with data | signal
+    · obtain ⟨⟨l,_⟩,hz,rfl⟩ := List.mem_map.mp data
+      exact unitFixed ((geo.elems he).2 l (List.of_mem_zip hz).1)
+    · obtain rfl := List.mem_singleton.mp signal
+      exact unitFixed (geo.bytes hm)
   case st =>
     obtain ⟨_,_,_,he,_,_,rfl,_⟩ := h
     apply onlyOwn

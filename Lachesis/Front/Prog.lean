@@ -286,7 +286,7 @@ Not covered: a module-level `.param` variable (S:3084–3087). Refused: a module
 `.target` (S:1890–1891); a target `targetsOf` refuses; several `.entry` declarations and no name; a `setmaxnreg.inc` no
 release can serve (`registerPool`). The module's `.const` variables (S:3007–3025) are laid out nowhere: `ld.const` is
 refused (`ld`), and a word naming one names nothing, so is not covered. -/
-def decodeKernelText (text : String) (name : Option String := none) : Except String KDecoded := do
+def decodeKernelTextAt (requested : Option (Nat × Nat × Nat)) (text : String) (name : Option String := none) : Except String KDecoded := do
   let some ts := lex text | throw "lex"
   -- each module begins with `.version` and then `.target` (S:1890–1891; ptxas 13.3: "Missing .version directive at
   -- start of file", "Missing .target directive at start of file")
@@ -309,7 +309,10 @@ def decodeKernelText (text : String) (name : Option String := none) : Except Str
   -- `paired`: the `tcgen05` group (S:41557); `needsPeers`: any `.cta_group::2`, a copy's included (S:22391–22392). So
   -- a kernel that pairs only its copies is read at clusters of 2 with `tcgen05` unpaired (`ClusterLaunch.mixed_groups`)
   let paired ← kernelGroup stmts
-  let cluster := (dirs.findSome? fun | .reqnctapercluster e => some e | _ => none).getD
+  let required := dirs.findSome? fun | .reqnctapercluster e => some e | _ => none
+  if requested.any (fun shape => required.any (· != shape)) then
+    throw "refused: launch cluster conflicts with .reqnctapercluster"
+  let cluster := (requested.orElse fun _ => required).getD
     (if needsPeers stmts then 2 else 1, 1, 1)
   checkCluster stmts cluster
   let declarations := tops.filterMap fun | .decl d => some d | _ => none
@@ -334,6 +337,12 @@ def decodeKernelText (text : String) (name : Option String := none) : Except Str
   let (body, _) ← codeOf [b]
   pure { body, sregs := used, V, ext := ext.head?.map fun i => names.getD i.varId "", dirs, cluster, paired,
          warned := st.warned }
+
+/-- Decode using the directive or the default cluster. For a launch whose
+    driver supplies its cluster shape use `decodeKernelTextAt (some shape)`.
+    As before, launch legality is checked separately by `KLaunch.Admits`. -/
+def decodeKernelText (text : String) (name : Option String := none) : Except String KDecoded :=
+  decodeKernelTextAt none text name
 
 /-! ## A litmus file -/
 
